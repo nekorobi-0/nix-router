@@ -1,4 +1,4 @@
-{ bgpAs, bgpRouterId, staticPeers, wan, lanInterfaces }:
+{ bgpAs, bgpRouterId, staticPeers, wan, lanInterfaces, managementLan }:
 { config, lib, ... }:
 
 let
@@ -146,6 +146,24 @@ in
             }
           ];
         };
+        ${managementLan.network}.routingPolicyRules =
+          let
+            toTenant = {
+              IncomingInterface = managementLan.interface;
+              From = managementLan.prefix;
+              To = cfg.tenantPrefix;
+            };
+            toManagement = {
+              IncomingInterface = vrf;
+              From = cfg.tenantPrefix;
+              To = managementLan.prefix;
+            };
+          in [
+            (toTenant // { Table = table; SuppressPrefixLength = 0; Priority = 910; })
+            (toTenant // { Type = "unreachable"; Priority = 911; })
+            (toManagement // { Table = 254; SuppressPrefixLength = 0; Priority = 910; })
+            (toManagement // { Type = "unreachable"; Priority = 911; })
+          ];
         "10-wan" = mkIf enableIPv6 {
           # Keep the WAN's RA default in main and also use it in the EVPN VRF.
           routes = [ { Destination = "::/0"; Gateway = "_ipv6ra"; Table = table; } ];
@@ -170,6 +188,8 @@ in
     };
 
     networking.nix-router.extraForwardRules = ''
+      iifname "${managementLan.interface}" oifname ${tenantInterfaces} ip saddr ${managementLan.prefix} ip daddr ${cfg.tenantPrefix} ct state { new, established, related } counter accept
+      iifname ${tenantInterfaces} oifname "${managementLan.interface}" ip saddr ${cfg.tenantPrefix} ip daddr ${managementLan.prefix} ct state { established, related } counter accept
       iifname ${tenantInterfaces} oifname "${tunnel}" ip saddr ${cfg.tenantPrefix} ct state { new, established, related } counter accept
       ${lib.optionalString enableIPv6 ''
         iifname ${tenantInterfaces} oifname "${wan}" ip6 saddr ${cfg.tenantIPv6Prefix} ct state { new, established, related } counter accept

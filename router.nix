@@ -33,6 +33,7 @@ in
     (import ./evpn.nix {
       inherit bgpAs bgpRouterId staticPeers wan;
       lanInterfaces = [ lan lan2 lan3 ];
+      managementLan = { interface = lan3; network = "50-lan"; prefix = "172.16.0.0/24"; };
     })
     ./webui/configuration.nix
   ];
