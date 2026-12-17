@@ -39,7 +39,7 @@ in
 
   services.nix-router-evpn = {
     enable = true;
-    advertiseDefault = false;
+    advertiseDefault = true;
     tenantPrefix = "10.2.0.0/16";
     l3Vni = 100;
     vtepAddress = "172.16.0.1";
