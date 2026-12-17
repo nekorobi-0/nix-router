@@ -207,6 +207,38 @@ Proxmox ノードを外します。VM / CT から IPv4 で外部へ接続し、�
 
 [Proxmox VE の EVPN Zone と Exit Node の設定](https://pve.proxmox.com/pve-docs/chapter-pvesdn.html#pvesdn_zone_plugin_evpn)
 
+### mainvm のネイティブ IPv6
+
+WAN の DHCPv6-PD `2001:f71:7e80:5300::/56` からサブネット ID `3` の
+`2001:f71:7e80:5303::/64` を `mainvm` に割り当てます。ゲストは Proxmox の
+VNet ゲートウェイを使い、既存の L3 VNI 100 で `nix-router` へ転送されます。
+`nix-router` は WAN の RA から IPv6 のデフォルト経路を EVPN VRF にも入れ、
+`::/0` を Type 5 で広告します。ゲストのグローバル IPv6 アドレスのまま
+WAN へ転送します。
+
+1. `nix-router` を反映し、`ip -6 route show table 1100 default` で WAN への
+   デフォルト経路を、Proxmox の `vtysh -c 'show ipv6 route vrf vrf_evpn ::/0'` で
+   EVPN から受信したデフォルト経路を確認します。
+2. Proxmox SDN の `mainvm` に IPv6 Subnet `2001:f71:7e80:5303::/64` を追加します。
+   Gateway は `2001:f71:7e80:5303::1`、SNAT はオフにして SDN を適用します。
+3. ゲストを SLAAC で構成する場合、`mainvm` 上で RA を配信します。現在の
+   Proxmox の EVPN プラグインはゲートウェイアドレスの設定まで行います。
+   `radvd` を使う場合は、`mainvm` のゲストを収容する各ノードに次の設定を入れます。
+
+   ```text
+   interface mainvm {
+       AdvSendAdvert on;
+       prefix 2001:f71:7e80:5303::/64 {
+           AdvOnLink on;
+           AdvAutonomous on;
+       };
+   };
+   ```
+
+ゲストで `ip -6 addr`、`ip -6 route show default`、`curl -6 https://www.cloudflare.com/cdn-cgi/trace`
+を確認します。WAN の委任プレフィックスが変わった場合は、`router.nix` の
+`tenantIPv6Prefix`、Proxmox SDN の IPv6 Subnet と Gateway、RA のプレフィックスを更新します。
+
 ## FRR Exporter
 
 Nixpkgs標準の `services.prometheus.exporters.frr` を使用します。

@@ -31,7 +31,7 @@ in
     ./ssh-config.nix
     (import ./wan-security.nix { inherit wan; lanInterfaces = [ lan lan2 lan3 ]; })
     (import ./evpn.nix {
-      inherit bgpAs bgpRouterId staticPeers;
+      inherit bgpAs bgpRouterId staticPeers wan;
       lanInterfaces = [ lan lan2 lan3 ];
     })
     ./webui/configuration.nix
@@ -41,6 +41,7 @@ in
     enable = true;
     advertiseDefault = true;
     tenantPrefix = "10.2.0.0/16";
+    tenantIPv6Prefix = "2001:f71:7e80:5303::/64"; # WAN DHCPv6-PD subnet ID 3
     l3Vni = 100;
     vtepAddress = "172.16.0.1";
     peers = proxmoxPeers;

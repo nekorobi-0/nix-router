@@ -1,4 +1,4 @@
-{ bgpAs, bgpRouterId, staticPeers, lanInterfaces }:
+{ bgpAs, bgpRouterId, staticPeers, wan, lanInterfaces }:
 { config, lib, ... }:
 
 let
@@ -14,6 +14,7 @@ let
   vxlan = "vxlan-evpn";
   tunnel = "ip6tnl1";
   table = 1100;
+  enableIPv6 = cfg.tenantIPv6Prefix != null;
   tenantInterfaces = ''{ "${bridge}", "${vrf}" }'';
   nftInterfaces = lib.concatMapStringsSep ", " (name: ''"${name}"'') lanInterfaces;
   peerLines = indent: members: render:
@@ -22,7 +23,7 @@ let
 in
 {
   options.services.nix-router-evpn = {
-    enable = mkEnableOption "an IPv4 Proxmox EVPN exit through Xpass";
+    enable = mkEnableOption "a Proxmox EVPN exit through Xpass and native IPv6";
 
     advertiseDefault = mkOption {
       type = types.bool;
@@ -67,6 +68,12 @@ in
     tenantPrefix = mkOption {
       type = types.strMatching "${ipv4}/([1-9]|[12][0-9]|3[0-2])";
       description = "IPv4 subnet accepted from EVPN and routed back into its VRF after reverse NAT.";
+    };
+
+    tenantIPv6Prefix = mkOption {
+      type = types.nullOr (types.strMatching "[0-9a-fA-F:]+/64");
+      default = null;
+      description = "Routed /64 from the WAN's delegated prefix, assigned to the Proxmox VNet.";
     };
   };
 
@@ -139,13 +146,40 @@ in
             }
           ];
         };
+        "10-wan" = mkIf enableIPv6 {
+          # Keep the WAN's RA default in main and also use it in the EVPN VRF.
+          routes = [ { Destination = "::/0"; Gateway = "_ipv6ra"; Table = table; } ];
+          # Replies must match a tenant route, even when only the VRF default remains.
+          routingPolicyRules = [
+            {
+              IncomingInterface = wan;
+              To = cfg.tenantIPv6Prefix;
+              Table = table;
+              SuppressPrefixLength = 0;
+              Priority = 900;
+            }
+            {
+              IncomingInterface = wan;
+              To = cfg.tenantIPv6Prefix;
+              Type = "unreachable";
+              Priority = 901;
+            }
+          ];
+        };
       };
     };
 
     networking.nix-router.extraForwardRules = ''
       iifname ${tenantInterfaces} oifname "${tunnel}" ip saddr ${cfg.tenantPrefix} ct state { new, established, related } counter accept
+      ${lib.optionalString enableIPv6 ''
+        iifname ${tenantInterfaces} oifname "${wan}" ip6 saddr ${cfg.tenantIPv6Prefix} ct state { new, established, related } counter accept
+      ''}
       iifname ${tenantInterfaces} counter drop
       oifname ${tenantInterfaces} iifname "${tunnel}" ip daddr ${cfg.tenantPrefix} ct state { established, related } ct status snat counter accept
+      ${lib.optionalString enableIPv6 ''
+        oifname ${tenantInterfaces} iifname "${wan}" ip6 daddr ${cfg.tenantIPv6Prefix} ct state { established, related } counter accept
+        oifname ${tenantInterfaces} iifname "${wan}" ip6 daddr ${cfg.tenantIPv6Prefix} icmpv6 type { destination-unreachable, packet-too-big, time-exceeded, parameter-problem } counter accept
+      ''}
       oifname ${tenantInterfaces} counter drop
     '';
 
@@ -176,6 +210,22 @@ in
       route-map EVPN-OUT permit 10
         match ip address prefix-list EVPN-DEFAULT
       exit
+      ${lib.optionalString enableIPv6 ''
+      ipv6 prefix-list EVPN-TENANT-V6 seq 10 permit ${cfg.tenantIPv6Prefix}
+      ipv6 prefix-list EVPN-TENANT-HOSTS-V6 seq 10 permit ${cfg.tenantIPv6Prefix} ge 128
+      ipv6 prefix-list EVPN-DEFAULT-V6 seq 10 permit ::/0
+      route-map EVPN-IN permit 30
+        match evpn route-type prefix
+        match ipv6 address prefix-list EVPN-TENANT-V6
+      exit
+      route-map EVPN-IN permit 40
+        match evpn route-type macip
+        match ipv6 address prefix-list EVPN-TENANT-HOSTS-V6
+      exit
+      route-map EVPN-OUT permit 20
+        match ipv6 address prefix-list EVPN-DEFAULT-V6
+      exit
+      ''}
       vrf ${vrf}
         vni ${toString cfg.l3Vni}
       exit-vrf
@@ -207,9 +257,15 @@ in
           network 0.0.0.0/0
         exit-address-family
       ''}
+      ${lib.optionalString enableIPv6 ''
+        address-family ipv6 unicast
+          network ::/0
+        exit-address-family
+      ''}
         address-family l2vpn evpn
           route-target both ${cfg.routeTarget}
       ${lib.optionalString cfg.advertiseDefault "    advertise ipv4 unicast route-map EVPN-OUT"}
+      ${lib.optionalString enableIPv6 "    advertise ipv6 unicast route-map EVPN-OUT"}
         exit-address-family
       exit
     '';
