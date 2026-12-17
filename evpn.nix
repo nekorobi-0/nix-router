@@ -163,10 +163,15 @@ in
     services.frr.config = lib.mkAfter ''
       !
       ip prefix-list EVPN-TENANT seq 10 permit ${cfg.tenantPrefix}
+      ip prefix-list EVPN-TENANT-HOSTS seq 10 permit ${cfg.tenantPrefix}${lib.optionalString (!lib.hasSuffix "/32" cfg.tenantPrefix) " ge 32"}
       ip prefix-list EVPN-DEFAULT seq 10 permit 0.0.0.0/0
       route-map EVPN-IN permit 10
         match evpn route-type prefix
         match ip address prefix-list EVPN-TENANT
+      exit
+      route-map EVPN-IN permit 20
+        match evpn route-type macip
+        match ip address prefix-list EVPN-TENANT-HOSTS
       exit
       route-map EVPN-OUT permit 10
         match ip address prefix-list EVPN-DEFAULT
