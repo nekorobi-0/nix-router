@@ -24,6 +24,12 @@ in
   options.services.nix-router-evpn = {
     enable = mkEnableOption "an IPv4 Proxmox EVPN exit through Xpass";
 
+    advertiseDefault = mkOption {
+      type = types.bool;
+      default = true;
+      description = "Advertise an IPv4 EVPN default route to the configured peers.";
+    };
+
     vtepAddress = mkOption {
       type = ipv4Type;
       description = "IPv4 address already configured on this router's underlay LAN.";
@@ -191,12 +197,14 @@ in
       !
       router bgp ${toString bgpAs} vrf ${vrf}
         bgp router-id ${bgpRouterId}
+      ${lib.optionalString cfg.advertiseDefault ''
         address-family ipv4 unicast
           network 0.0.0.0/0
         exit-address-family
+      ''}
         address-family l2vpn evpn
           route-target both ${cfg.routeTarget}
-          advertise ipv4 unicast route-map EVPN-OUT
+      ${lib.optionalString cfg.advertiseDefault "    advertise ipv4 unicast route-map EVPN-OUT"}
         exit-address-family
       exit
     '';

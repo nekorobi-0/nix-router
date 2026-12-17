@@ -172,14 +172,12 @@ VM / CT → Proxmox の VNet ゲートウェイ → VXLAN（L3 VNI）
 1. Proxmox の EVPN Zone で **Advertise Subnets** を有効にします。`mainvm` の
    IPv4 サブネットは `10.2.0.0/16`、ゲートウェイは `10.2.0.1` です。
 2. EVPN コントローラー側で、このルーターの LAN アドレスを BGP ピアに設定します。
-   このルーターの ASN は `65000`、Proxmox の `evpn00` は `65299` なので、
-   ルーターとのセッションは eBGP にします。既存のコントローラーがクラスタ内の
-   iBGP を管理している場合は、ルーター向けの eBGP コントローラーを Zone の
-   Additional Controllers に追加します。ピアがループバックなどの別サブネットに
-   ある場合は、双方のアドレスが underlay で到達可能なことを確認し、必要な
+   この構成では `172.16.0.1`（ASN `65000`）を既存の `evpn00` の Peers に追加します。
+   ノードの BGP コントローラーが eBGP セッションを生成します。ピアが別サブネットに
+   あるため、双方のアドレスが underlay で到達可能なことを確認し、必要な
    eBGP マルチホップ TTL を両側で設定します。
 3. `router.nix` に `10.1.0.0`〜`10.1.0.4` の 5 ピアを登録しています。
-   対向のセッション ASN は `65299`、マルチホップ TTL は `2` で設定しています。
+   対向のセッション ASN はアドレス順に `65200`〜`65204`、マルチホップ TTL は `2` です。
    Zone の **VRF VXLAN Tag** は `100`、`mainvm` の L2 VNI は `101` です。
    Proxmox がコントローラー ASN と L3 VNI から RT を自動生成する場合は
    `65299:100` です。実際の Type 5 の RT と照合してください。BGP ピア IP と
@@ -189,7 +187,8 @@ VM / CT → Proxmox の VNet ゲートウェイ → VXLAN（L3 VNI）
    `local-preference` を `200` に設定し、10GbE 側を優先します。
    10GbE 側から広告されていない VTEP は、受信済みの別の経路を使います。
    各 VTEP への経路と Proxmox からの戻り経路が 10GbE 側を通ることを
-   確認してから、`services.nix-router-evpn.enable` を `true` にして適用します。
+   確認してから EVPN を有効にします。ピアの確立と経路の受信を先に検証する場合は
+   `services.nix-router-evpn.advertiseDefault = false` で適用します。
 
 適用後、このルーターで BGP セッション、Type 5、VM への戻り経路を確認します。
 
@@ -200,8 +199,8 @@ ip -4 route show vrf vrf-evpn
 ip -4 route get 10.2.0.10 from 203.0.113.10 iif ip6tnl1
 ```
 
-Proxmox がこの VTEP から `0.0.0.0/0` を受信し、このルーターが
-`10.2.0.0/16` を学習したことを確認してから切り替えます。Proxmox 側の
+このルーターが `10.2.0.0/16` を学習したことを確認してから `advertiseDefault` を
+`true` にし、Proxmox がこの VTEP から `0.0.0.0/0` を受信することを確認します。Proxmox 側の
 `mainvm` の **SNAT** をオフにし、Zone の **Exit Nodes** から既存の
 Proxmox ノードを外します。VM / CT から IPv4 で外部へ接続し、外部から見える
 送信元が Xpass の固定 IPv4 と一致することを確認します。

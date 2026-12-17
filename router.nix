@@ -8,13 +8,14 @@ let
   lan3 = "enp1s0d1";
   bgpAs = 65000;
   bgpRouterId = "192.168.100.1";
-  proxmoxVteps = [
-    "10.1.0.0"
-    "10.1.0.1"
-    "10.1.0.2"
-    "10.1.0.3"
-    "10.1.0.4"
-  ];
+  proxmoxPeers = {
+    "10.1.0.0" = 65200;
+    "10.1.0.1" = 65201;
+    "10.1.0.2" = 65202;
+    "10.1.0.3" = 65203;
+    "10.1.0.4" = 65204;
+  };
+  proxmoxVteps = builtins.attrNames proxmoxPeers;
   staticPeers = {
     "192.168.100.2" = 65100;
     "172.16.0.2" = 65110;
@@ -37,11 +38,12 @@ in
   ];
 
   services.nix-router-evpn = {
-    enable = false;
+    enable = true;
+    advertiseDefault = false;
     tenantPrefix = "10.2.0.0/16";
     l3Vni = 100;
     vtepAddress = "172.16.0.1";
-    peers = lib.genAttrs proxmoxVteps (_: 65299);
+    peers = proxmoxPeers;
     ebgpMultihop = 2;
     routeTarget = "65299:100";
   };
