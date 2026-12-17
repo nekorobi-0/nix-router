@@ -8,6 +8,13 @@ let
   lan3 = "enp1s0d1";
   bgpAs = 65000;
   bgpRouterId = "192.168.100.1";
+  proxmoxVteps = [
+    "10.1.0.0"
+    "10.1.0.1"
+    "10.1.0.2"
+    "10.1.0.3"
+    "10.1.0.4"
+  ];
   staticPeers = {
     "192.168.100.2" = 65100;
     "172.16.0.2" = 65110;
@@ -34,13 +41,7 @@ in
     tenantPrefix = "10.2.0.0/16";
     l3Vni = 100;
     vtepAddress = "172.16.0.1";
-    peers = lib.genAttrs [
-      "10.1.0.0"
-      "10.1.0.1"
-      "10.1.0.2"
-      "10.1.0.3"
-      "10.1.0.4"
-    ] (_: 65299);
+    peers = lib.genAttrs proxmoxVteps (_: 65299);
     ebgpMultihop = 2;
     routeTarget = "65299:100";
   };
@@ -193,7 +194,18 @@ in
     bgpd.enable = true;
 
     config = ''
+      ${lib.concatMapStringsSep "\n" (address: "ip prefix-list PROXMOX-VTEP permit ${address}/32") proxmoxVteps}
+      !
       route-map ALLOW permit 10
+      exit
+      route-map PROXMOX-10G-IN permit 10
+        match ip address prefix-list PROXMOX-VTEP
+        set local-preference 200
+        call ALLOW
+      exit
+      route-map PROXMOX-10G-IN permit 20
+        call ALLOW
+      exit
       !
       router bgp ${toString bgpAs}
       bgp router-id ${bgpRouterId}
@@ -217,6 +229,7 @@ in
         neighbor STATIC activate
         neighbor STATIC route-map ALLOW in
         neighbor STATIC route-map ALLOW out
+        neighbor 172.16.0.2 route-map PROXMOX-10G-IN in
 
         neighbor DYNAMIC activate
         neighbor DYNAMIC route-map ALLOW in

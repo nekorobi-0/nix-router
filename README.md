@@ -185,8 +185,10 @@ VM / CT → Proxmox の VNet ゲートウェイ → VXLAN（L3 VNI）
    `65299:100` です。実際の Type 5 の RT と照合してください。BGP ピア IP と
    VTEP IP が異なる場合は、受信を許可する VTEP IP を `remoteVteps` に列挙します。
 4. ローカル VTEP の `172.16.0.1` は `enp1s0d1` に設定済みです。確認時点で
-   `10.1.0.1` への経路は `10.0.1.101` 経由で `enp2s0` を使っています。
-   10GbE 側に流す場合は、対向 VTEP への underlay 経路と Proxmox からの戻り経路を
+   `172.16.0.2` から受信する VTEP の 5 つの `/32` は IPv4 BGP の
+   `local-preference` を `200` に設定し、10GbE 側を優先します。
+   10GbE 側から広告されていない VTEP は、受信済みの別の経路を使います。
+   各 VTEP への経路と Proxmox からの戻り経路が 10GbE 側を通ることを
    確認してから、`services.nix-router-evpn.enable` を `true` にして適用します。
 
 適用後、このルーターで BGP セッション、Type 5、VM への戻り経路を確認します。
