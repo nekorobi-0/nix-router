@@ -6,6 +6,13 @@ let
   lan = "enp2s0";
   lan2 = "enp3s0";
   lan3 = "enp1s0d1";
+  bgpAs = 65000;
+  bgpRouterId = "192.168.100.1";
+  staticPeers = {
+    "192.168.100.2" = 65100;
+    "172.16.0.2" = 65110;
+    "10.0.1.3" = 65020;
+  };
   xpass = import ./xpass-env.nix;
   xpassLocalAddress = lib.head (lib.splitString "/" xpass.xpassIPv6Prefix);
 in
@@ -15,8 +22,28 @@ in
     ./snat-config.nix
     ./ssh-config.nix
     (import ./wan-security.nix { inherit wan; lanInterfaces = [ lan lan2 lan3 ]; })
+    (import ./evpn.nix {
+      inherit bgpAs bgpRouterId staticPeers;
+      lanInterfaces = [ lan lan2 lan3 ];
+    })
     ./webui/configuration.nix
   ];
+
+  services.nix-router-evpn = {
+    enable = false;
+    tenantPrefix = "10.2.0.0/16";
+    l3Vni = 100;
+    vtepAddress = "172.16.0.1";
+    peers = lib.genAttrs [
+      "10.1.0.0"
+      "10.1.0.1"
+      "10.1.0.2"
+      "10.1.0.3"
+      "10.1.0.4"
+    ] (_: 65299);
+    ebgpMultihop = 2;
+    routeTarget = "65299:100";
+  };
   # ── boot ────────────────────────────────────────────────────────────
   boot.loader.systemd-boot.enable = true;
 
@@ -168,18 +195,16 @@ in
     config = ''
       route-map ALLOW permit 10
       !
-      router bgp 65000
-      bgp router-id 192.168.100.1
+      router bgp ${toString bgpAs}
+      bgp router-id ${bgpRouterId}
 
       ! Static peers
       neighbor STATIC peer-group
-      neighbor 192.168.100.2 remote-as 65100
-      neighbor 192.168.100.2 peer-group STATIC
-      neighbor 172.16.0.2 remote-as 65110
-      neighbor 172.16.0.2 peer-group STATIC
+      ${lib.concatStringsSep "\n" (lib.mapAttrsToList (peer: asn: ''
+        neighbor ${peer} remote-as ${toString asn}
+        neighbor ${peer} peer-group STATIC
+      '') staticPeers)}
       neighbor 172.16.0.2 dont-capability-negotiate
-      neighbor 10.0.1.3 remote-as 65020
-      neighbor 10.0.1.3 peer-group STATIC
 
       ! Dynamic peers
       neighbor DYNAMIC peer-group
@@ -200,6 +225,7 @@ in
 
         network 0.0.0.0/0
       exit-address-family
+      exit
     '';
   };
   # ── DDNS 更新サービス ────────────────────────────────────────────────

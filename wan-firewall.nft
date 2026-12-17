@@ -1,6 +1,7 @@
 # This chain runs independently of Docker and the host INPUT firewall.
 chain forward {
   type filter hook forward priority filter - 10; policy drop;
+  # @EXTRA_FORWARD_RULES@
   # LAN routes may be asymmetric; allow them before connection tracking rejects packets.
   iifname { @LAN_INTERFACES@ } oifname { @LAN_INTERFACES@ } accept
   ct state invalid counter drop

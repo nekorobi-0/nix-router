@@ -158,6 +158,54 @@ sudo NIXPKGS_ALLOW_UNFREE=1 \
   nixos-rebuild build --flake path:.#router --impure
 ```
 
+## Proxmox SDN の EVPN 出口
+
+このルーターが EVPN の L3 VTEP となり、EVPN Zone に IPv4 のデフォルト経路を
+Type 5 で広告します。VM のインターネット向け IPv4 は `ip6tnl1` へ転送し、
+既存の masquerade で Xpass の固定 IPv4 に変換します。
+
+```text
+VM / CT → Proxmox の VNet ゲートウェイ → VXLAN（L3 VNI）
+        → nix-router の EVPN VRF → ip6tnl1 で SNAT → Internet
+```
+
+1. Proxmox の EVPN Zone で **Advertise Subnets** を有効にします。`mainvm` の
+   IPv4 サブネットは `10.2.0.0/16`、ゲートウェイは `10.2.0.1` です。
+2. EVPN コントローラー側で、このルーターの LAN アドレスを BGP ピアに設定します。
+   このルーターの ASN は `65000`、Proxmox の `evpn00` は `65299` なので、
+   ルーターとのセッションは eBGP にします。既存のコントローラーがクラスタ内の
+   iBGP を管理している場合は、ルーター向けの eBGP コントローラーを Zone の
+   Additional Controllers に追加します。ピアがループバックなどの別サブネットに
+   ある場合は、双方のアドレスが underlay で到達可能なことを確認し、必要な
+   eBGP マルチホップ TTL を両側で設定します。
+3. `router.nix` に `10.1.0.0`〜`10.1.0.4` の 5 ピアを登録しています。
+   対向のセッション ASN は `65299`、マルチホップ TTL は `2` で設定しています。
+   Zone の **VRF VXLAN Tag** は `100`、`mainvm` の L2 VNI は `101` です。
+   Proxmox がコントローラー ASN と L3 VNI から RT を自動生成する場合は
+   `65299:100` です。実際の Type 5 の RT と照合してください。BGP ピア IP と
+   VTEP IP が異なる場合は、受信を許可する VTEP IP を `remoteVteps` に列挙します。
+4. ローカル VTEP の `172.16.0.1` は `enp1s0d1` に設定済みです。確認時点で
+   `10.1.0.1` への経路は `10.0.1.101` 経由で `enp2s0` を使っています。
+   10GbE 側に流す場合は、対向 VTEP への underlay 経路と Proxmox からの戻り経路を
+   確認してから、`services.nix-router-evpn.enable` を `true` にして適用します。
+
+適用後、このルーターで BGP セッション、Type 5、VM への戻り経路を確認します。
+
+```bash
+sudo vtysh -c 'show bgp l2vpn evpn summary'
+sudo vtysh -c 'show bgp l2vpn evpn route type 5'
+ip -4 route show vrf vrf-evpn
+ip -4 route get 10.2.0.10 from 203.0.113.10 iif ip6tnl1
+```
+
+Proxmox がこの VTEP から `0.0.0.0/0` を受信し、このルーターが
+`10.2.0.0/16` を学習したことを確認してから切り替えます。Proxmox 側の
+`mainvm` の **SNAT** をオフにし、Zone の **Exit Nodes** から既存の
+Proxmox ノードを外します。VM / CT から IPv4 で外部へ接続し、外部から見える
+送信元が Xpass の固定 IPv4 と一致することを確認します。
+
+[Proxmox VE の EVPN Zone と Exit Node の設定](https://pve.proxmox.com/pve-docs/chapter-pvesdn.html#pvesdn_zone_plugin_evpn)
+
 ## FRR Exporter
 
 Nixpkgs標準の `services.prometheus.exporters.frr` を使用します。
