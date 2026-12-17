@@ -193,6 +193,14 @@ in
     };
   };
   # ── BGP ───────────────────────────────────────────────────────────────
+  nixpkgs.overlays = [
+    (_final: prev: {
+      frr = prev.frr.overrideAttrs (old: {
+        patches = (old.patches or [ ]) ++ [ ./patches/frr-netlink-fdb-nexthop.patch ];
+      });
+    })
+  ];
+
   services.frr = {
     bgpd.enable = true;
 

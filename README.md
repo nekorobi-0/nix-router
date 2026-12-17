@@ -223,17 +223,10 @@ WAN へ転送します。
    Gateway は `2001:f71:7e80:5303::1`、SNAT はオフにして SDN を適用します。
 3. ゲストを SLAAC で構成する場合、`mainvm` 上で RA を配信します。現在の
    Proxmox の EVPN プラグインはゲートウェイアドレスの設定まで行います。
-   `radvd` を使う場合は、`mainvm` のゲストを収容する各ノードに次の設定を入れます。
-
-   ```text
-   interface mainvm {
-       AdvSendAdvert on;
-       prefix 2001:f71:7e80:5303::/64 {
-           AdvOnLink on;
-           AdvAutonomous on;
-       };
-   };
-   ```
+   `mainvm` のゲストを収容する各ノードに `radvd` をインストールし、
+   [proxmox/radvd.conf](proxmox/radvd.conf) の `mainvm` 設定を `/etc/radvd.conf` に入れます。
+   `radvd --configtest` で検証し、`systemctl enable radvd` と
+   `systemctl restart radvd` で反映します。
 
 ゲストで `ip -6 addr`、`ip -6 route show default`、`curl -6 https://www.cloudflare.com/cdn-cgi/trace`
 を確認します。WAN の委任プレフィックスが変わった場合は、`router.nix` の
